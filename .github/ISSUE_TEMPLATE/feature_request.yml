@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an improvement or new capability for MeshVault
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow or annoyance you ran into.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested solution
+      description: Explain how you'd like it to work while keeping MeshVault portable and simple.
+    validations:
+      required: true
+  - type: input
+    id: mv_version
+    attributes:
+      label: MeshVault version
+      placeholder: "e.g., 1.3.1"
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context
+      description: Any screenshots, examples, or edge cases (avoid private links or paths).

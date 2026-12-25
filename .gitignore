@@ -1,0 +1,40 @@
+# MeshVault runtime & portable data
+Data/
+Downloads/
+bin/
+history.json
+library.json
+settings.json
+bookmarks.json
+
+# Build artifacts & PyInstaller output
+build/
+dist/
+*.spec
+*.zip
+
+# Python cache & environment
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+*.log
+
+# Local media files
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.opus
+*.ogg
+
+# OS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store

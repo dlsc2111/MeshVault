@@ -1,0 +1,98 @@
+name: Build Windows Portable
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      PYTHON_VERSION: "3.12"
+      FFMPEG_URL: "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Syntax check Python source
+        shell: pwsh
+        run: |
+          python -m py_compile app.py core.py migration.py yt_dlp_entry.py
+
+      - name: Verify meshvault.ico is present
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "meshvault.ico")) {
+            Write-Error "meshvault.ico is missing from the repository root. Commit it before running the build."
+            exit 1
+          }
+
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade pyinstaller yt-dlp
+
+      - name: Download FFmpeg & FFprobe Windows essentials
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "bin" | Out-Null
+          $zipPath = Join-Path $env:RUNNER_TEMP "ffmpeg-essentials.zip"
+          $extractDir = Join-Path $env:RUNNER_TEMP "ffmpeg-extract"
+          Invoke-WebRequest -Uri $env:FFMPEG_URL -OutFile $zipPath -UseBasicParsing
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $ffmpeg = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          $ffprobe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
+          if (-not $ffmpeg -or -not $ffprobe) {
+            Write-Error "Could not locate ffmpeg.exe or ffprobe.exe in downloaded archive."
+            exit 1
+          }
+          Copy-Item $ffmpeg.FullName "bin\ffmpeg.exe" -Force
+          Copy-Item $ffprobe.FullName "bin\ffprobe.exe" -Force
+          Write-Host "FFmpeg SHA256:  $((Get-FileHash 'bin\ffmpeg.exe' -Algorithm SHA256).Hash)"
+          Write-Host "FFprobe SHA256: $((Get-FileHash 'bin\ffprobe.exe' -Algorithm SHA256).Hash)"
+
+      - name: Build yt-dlp.exe and MeshVault.exe
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --console --name yt-dlp yt_dlp_entry.py
+          Copy-Item "dist\yt-dlp.exe" "bin\yt-dlp.exe" -Force
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name MeshVault --icon meshvault.ico --hidden-import migration app.py
+          New-Item -ItemType Directory -Force -Path "dist\MeshVault\bin","dist\MeshVault\Data","dist\MeshVault\Downloads" | Out-Null
+          Copy-Item "bin\yt-dlp.exe" "dist\MeshVault\bin\yt-dlp.exe" -Force
+          Copy-Item "bin\ffmpeg.exe" "dist\MeshVault\bin\ffmpeg.exe" -Force
+          Copy-Item "bin\ffprobe.exe" "dist\MeshVault\bin\ffprobe.exe" -Force
+
+      # SignPath Foundation integration note:
+      # When approved by SignPath, add the `signpath/github-action-submit-signing-request`
+      # step right here to sign MeshVault.exe (and optionally yt-dlp.exe built from
+      # yt_dlp_entry.py) BEFORE zipping. Do NOT request SignPath to re-sign third-party
+      # upstream binaries (ffmpeg.exe / ffprobe.exe).
+
+      - name: Package portable ZIP artifact
+        shell: pwsh
+        run: |
+          $artifactZip = "MeshVault-Windows-Portable.zip"
+          if (Test-Path $artifactZip) { Remove-Item $artifactZip -Force }
+          Compress-Archive -Path "dist\MeshVault" -DestinationPath $artifactZip -CompressionLevel Optimal
+          Write-Host "Artifact SHA256: $((Get-FileHash $artifactZip -Algorithm SHA256).Hash)"
+
+      - name: Upload Windows portable build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeshVault-Windows-Portable
+          path: MeshVault-Windows-Portable.zip
+          retention-days: 30

@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a problem or unexpected behavior in MeshVault
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please **do not** share private links, personal folder paths (like `C:\Users\...`), or personal `Data/` JSON files.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open MeshVault
+        2. Choose format / quality
+        3. Paste URL or pick local video
+        4. Click Add to queue
+    validations:
+      required: true
+  - type: dropdown
+    id: run_mode
+    attributes:
+      label: How are you running MeshVault?
+      options:
+        - Portable build (MeshVault.exe)
+        - Source launcher (START_SOURCE_WINDOWS.bat)
+        - Command line (python app.py)
+    validations:
+      required: true
+  - type: input
+    id: mv_version
+    attributes:
+      label: MeshVault version
+      placeholder: "e.g., 1.3.1"
+    validations:
+      required: true
+  - type: input
+    id: os_version
+    attributes:
+      label: Windows version
+      placeholder: "e.g., Windows 11 24H2 (Home / Pro / Enterprise)"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Site / platform (no private URLs)
+      placeholder: "e.g., YouTube, Vimeo, local MP4 conversion"
+  - type: textarea
+    id: details
+    attributes:
+      label: Error message or notes
+      description: Paste any error shown in the History tab or console (remove personal paths first).
