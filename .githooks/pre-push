@@ -1,0 +1,19 @@
+#!/usr/bin/env sh
+
+repo_root=$(git rev-parse --show-toplevel) || exit 1
+cd "$repo_root" || exit 1
+
+scanner="./scripts/pre-push-safety-check.ps1"
+if [ ! -f "$scanner" ]; then
+  echo "Publication safety scanner is missing; refusing to push." >&2
+  exit 1
+fi
+
+if command -v powershell.exe >/dev/null 2>&1; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$scanner" -PrePush
+elif command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File "$scanner" -PrePush
+else
+  echo "PowerShell is required for the publication safety check; refusing to push." >&2
+  exit 1
+fi
