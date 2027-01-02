@@ -162,6 +162,7 @@ try {
         Invoke-Git -Arguments @("commit", "-m", "Missing scanner hook test") | Out-Null
         Remove-Item -LiteralPath "scripts\pre-push-safety-check.ps1" -Force
         Assert-RejectedPush -ExpectedMessage "scanner is missing" -Scenario "a missing scanner" -Refspecs @("missing-scanner")
+        Copy-Item (Join-Path $sourceRoot "scripts\pre-push-safety-check.ps1") "scripts\pre-push-safety-check.ps1"
 
         $nonRepository = Join-Path $testRoot "not-a-repository"
         New-Item -ItemType Directory -Path $nonRepository -Force | Out-Null
