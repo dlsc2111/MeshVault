@@ -1,28 +1,65 @@
-# MeshVault runtime & portable data
-Data/
-Downloads/
-bin/
-history.json
-library.json
-settings.json
-bookmarks.json
+# MeshVault private runtime and portable data
+/Data/
+/Downloads/
+/Merged_Data/
+/library_location.json
+/history.json
+/library.json
+/settings.json
+/bookmarks.json
 
-# Build artifacts & PyInstaller output
-build/
-dist/
+# Portable runtime libraries and generated binaries
+/bin/
+/dist/
+/build/
+/release/
+/out/
+*.exe
+*.dll
+*.pyd
+*.pyz
 *.spec
 *.zip
 
-# Python cache & environment
+# Python cache and virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
 .venv/
 venv/
-.env
-*.log
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
 
-# Local media files
+# Environment files
+.env
+.env.*
+*.env
+
+# Credentials and signing material
+credentials.json
+credential.json
+credentials*.json
+secrets.json
+secrets*.json
+auth.json
+tokens.json
+token.json
+*.key
+*.pem
+*.pfx
+*.p12
+*.pvk
+*.snk
+*.cer
+*.crt
+*.p7b
+*.p7s
+*.spc
+
+# Logs and local media
+*.log
 *.mp4
 *.mkv
 *.webm

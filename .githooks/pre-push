@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+
+repo_root=$(git rev-parse --show-toplevel) || exit 1
+cd "$repo_root" || exit 1
+
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -ExecutionPolicy Bypass -File "./scripts/pre-push-safety-check.ps1"
+elif command -v powershell.exe >/dev/null 2>&1; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "./scripts/pre-push-safety-check.ps1"
+else
+  echo "PowerShell is required for the publication safety check." >&2
+  exit 1
+fi

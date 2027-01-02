@@ -1,5 +1,7 @@
 ﻿$ErrorActionPreference = "Stop"
 $RepoName = "MeshVault"
+$Root = $PSScriptRoot
+Set-Location $Root
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "Git is not installed. Run: winget install --id Git.Git -e --source winget"
@@ -14,39 +16,88 @@ if ($LASTEXITCODE -ne 0) {
     gh auth login
 }
 
-if (-not (Test-Path "meshvault.ico")) {
-    Write-Warning "meshvault.ico is missing! Copy it into this folder before running GitHub Actions."
-    $cont = Read-Host "Continue anyway? (y/N)"
-    if ($cont -ne "y") { exit 1 }
-}
-if (-not (Test-Path ".gitignore")) {
-    throw ".gitignore is missing. Make sure you extracted the full GitHub-ready kit."
-}
-
 if (-not (Test-Path ".git")) {
     git init
     git branch -M main
 }
-git add .
 
-$blocked = git diff --cached --name-only | Select-String -Pattern '^(Data|Downloads|bin|build|dist)/|(history|library|settings)\.json$|\.zip$|\.log$'
-if ($blocked) {
-    Write-Host "STOPPED - personal or build files are staged:" -ForegroundColor Red
-    $blocked | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-    git reset | Out-Null
+$approvedFiles = @(
+    ".gitignore",
+    "BUILD_WINDOWS.bat",
+    "CONTRIBUTING.md",
+    "GITHUB_AND_SIGNPATH_CHECKLIST.md",
+    "LICENSE",
+    "README.md",
+    "README_FIRST.txt",
+    "START_SOURCE_WINDOWS.bat",
+    "THIRD_PARTY_NOTICES.md",
+    "app.py",
+    "core.py",
+    "meshvault.ico",
+    "migration.py",
+    "setup-meshvault-github.ps1",
+    "yt_dlp_entry.py",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/workflows/build-windows.yml",
+    ".githooks/pre-push",
+    "scripts/pre-push-safety-check.ps1"
+)
+
+$missing = @($approvedFiles | Where-Object { -not (Test-Path $_) })
+if ($missing.Count -gt 0) {
+    throw "Approved publication file is missing: $($missing -join ', ')"
+}
+
+# Never stage with git add . or an ignored-data wildcard.
+git reset -q
+foreach ($file in $approvedFiles) {
+    git add -- $file
+    if ($LASTEXITCODE -ne 0) {
+        git reset -q
+        throw "Could not stage approved file: $file"
+    }
+}
+
+$staged = @(git diff --cached --name-only --diff-filter=ACMR)
+if ($LASTEXITCODE -ne 0) {
+    git reset -q
+    throw "Could not review staged files."
+}
+
+$unapproved = @($staged | Where-Object { $_ -notin $approvedFiles })
+if ($unapproved.Count -gt 0) {
+    Write-Host "STOPPED - staged files outside the explicit allowlist:" -ForegroundColor Red
+    $unapproved | ForEach-Object { Write-Host "  $_" }
+    git reset -q
     exit 1
 }
 
-Write-Host "`nFiles ready to publish to GitHub (public):" -ForegroundColor Cyan
-git diff --cached --name-only
-$ok = Read-Host "`nCreate public repo '$RepoName' and push these files? (y/N)"
-if ($ok -ne "y") { Write-Host "Canceled."; exit 0 }
+Write-Host "`nApproved staged files:" -ForegroundColor Cyan
+$staged | ForEach-Object { Write-Host "  $_" }
 
-git commit -m "Initial public release: MeshVault 1.3.1 (GPLv3)"
+$checkScript = Join-Path $Root "scripts\pre-push-safety-check.ps1"
+& $checkScript -StagedOnly
+if ($LASTEXITCODE -ne 0) {
+    git reset -q
+    exit 1
+}
+
+$ok = Read-Host "`nReview the staged files above, then type PUBLIC to create/publicly push '$RepoName'"
+if ($ok -ne "PUBLIC") {
+    Write-Host "Canceled; staged changes were left intact." -ForegroundColor Yellow
+    exit 0
+}
+
+$hook = Join-Path $Root ".git\hooks\pre-push"
+git config core.hooksPath .githooks
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not configure the repository pre-push safety hook."
+}
+
+git commit -m "Prepare MeshVault public source release"
+if ($LASTEXITCODE -ne 0) {
+    throw "Commit failed."
+}
 gh repo create $RepoName --public --source=. --remote=origin --push
 
-Write-Host "`nTriggering Windows portable build workflow..." -ForegroundColor Cyan
-gh workflow run build-windows.yml
-
-Write-Host "`nDone! Opening your repo..." -ForegroundColor Green
-gh repo view --web
+Write-Host "`nPublic source push complete. No build workflow or release was triggered." -ForegroundColor Green
