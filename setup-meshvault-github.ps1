@@ -127,6 +127,7 @@ $approvedFiles = @(
     ".github/ISSUE_TEMPLATE/bug_report.yml",
     ".github/ISSUE_TEMPLATE/feature_request.yml",
     ".github/workflows/build-windows.yml",
+    ".github/workflows/test-publication-safety.yml",
     ".githooks/pre-push",
     "scripts/pre-push-safety-check.ps1",
     "scripts/test-publication-safety.ps1"

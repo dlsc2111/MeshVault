@@ -30,15 +30,52 @@ function Invoke-Git {
     return $text
 }
 
+function Invoke-Scanner {
+    param(
+        [string[]]$Arguments,
+        [int]$ExpectedExitCode = 0
+    )
+
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\pre-push-safety-check.ps1" @Arguments 2>&1
+        $actualExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    $text = ($output | ForEach-Object { "$_" }) -join "`n"
+    if ($actualExitCode -ne $ExpectedExitCode) {
+        throw "Scanner returned $actualExitCode; expected $ExpectedExitCode. $text"
+    }
+    return $text
+}
+
+function Assert-ScannerRejects {
+    param(
+        [string]$ExpectedMessage,
+        [string]$Scenario,
+        [string[]]$Arguments
+    )
+
+    $output = Invoke-Scanner -Arguments $Arguments -ExpectedExitCode 1
+    if ($output -notmatch [regex]::Escape($ExpectedMessage)) {
+        throw "$Scenario was not rejected by the expected scanner check. Output: $output"
+    }
+    Write-Host "PASS: staged scanner rejected $Scenario."
+}
+
 function Assert-RejectedPush {
     param(
         [string]$ExpectedMessage,
-        [string]$Scenario
+        [string]$Scenario,
+        [string[]]$Refspecs
     )
 
-    $output = Invoke-Git -Arguments @("push", "origin", "main") -ExpectedExitCode 1
+    $arguments = @("push", "origin") + $Refspecs
+    $output = Invoke-Git -Arguments $arguments -ExpectedExitCode 1
     if ($output -notmatch [regex]::Escape($ExpectedMessage)) {
-        throw "$Scenario was not rejected by the expected safety check. Output: $output"
+        throw "$Scenario was not rejected by the expected pre-push check. Output: $output"
     }
     Write-Host "PASS: pre-push hook rejected $Scenario."
 }
@@ -55,71 +92,77 @@ try {
         New-Item -ItemType Directory -Path ".githooks", "scripts" -Force | Out-Null
         Copy-Item (Join-Path $sourceRoot ".githooks\pre-push") ".githooks\pre-push"
         Copy-Item (Join-Path $sourceRoot "scripts\pre-push-safety-check.ps1") "scripts\pre-push-safety-check.ps1"
-        Invoke-Git -Arguments @("add", ".githooks/pre-push", "scripts/pre-push-safety-check.ps1") | Out-Null
+        Copy-Item (Join-Path $sourceRoot "meshvault.ico") "meshvault.ico"
+        Invoke-Git -Arguments @("add", ".githooks/pre-push", "scripts/pre-push-safety-check.ps1", "meshvault.ico") | Out-Null
         Invoke-Git -Arguments @("update-index", "--chmod=+x", ".githooks/pre-push") | Out-Null
         Invoke-Git -Arguments @("config", "core.hooksPath", ".githooks") | Out-Null
         Invoke-Git -Arguments @("remote", "add", "origin", $bareRepo) | Out-Null
 
         Set-Content -Path "README.md" -Value "Synthetic publication safety test."
         Invoke-Git -Arguments @("add", "README.md") | Out-Null
-        Invoke-Git -Arguments @("commit", "-m", "Safe baseline") | Out-Null
+        $stagedOutput = Invoke-Scanner -Arguments @("-StagedOnly")
+        if ($stagedOutput -notmatch "Exact staged Git blob scan passed") {
+            throw "Scanner did not allow the explicitly permitted meshvault.ico source asset."
+        }
+        Write-Host "PASS: staged scanner allowed the explicit meshvault.ico source asset."
+        Invoke-Git -Arguments @("commit", "-m", "Safe baseline with permitted icon") | Out-Null
         Invoke-Git -Arguments @("push", "-u", "origin", "main") | Out-Null
-        Write-Host "PASS: pre-push hook allowed a harmless baseline push."
+        Write-Host "PASS: hook allowed the baseline and explicitly permitted meshvault.ico."
 
+        Invoke-Git -Arguments @("switch", "-c", "safe-one", "main") | Out-Null
+        Set-Content -Path "safe-one.txt" -Value "safe new branch one"
+        Invoke-Git -Arguments @("add", "safe-one.txt") | Out-Null
+        Invoke-Git -Arguments @("commit", "-m", "Safe branch one") | Out-Null
+
+        Invoke-Git -Arguments @("switch", "-c", "safe-two", "main") | Out-Null
+        Set-Content -Path "safe-two.txt" -Value "safe new branch two"
+        Invoke-Git -Arguments @("add", "safe-two.txt") | Out-Null
+        Invoke-Git -Arguments @("commit", "-m", "Safe branch two") | Out-Null
+        Invoke-Git -Arguments @("push", "origin", "safe-one", "safe-two") | Out-Null
+        Write-Host "PASS: hook scanned and allowed multiple new branch ref updates."
+
+        Invoke-Git -Arguments @("switch", "-c", "blocked-path", "main") | Out-Null
         New-Item -ItemType Directory -Path "Data" -Force | Out-Null
         Set-Content -Path "Data\test-record.json" -Value '{"synthetic":"private test data"}'
         Invoke-Git -Arguments @("add", "Data/test-record.json") | Out-Null
         Invoke-Git -Arguments @("commit", "-m", "Synthetic blocked path test") | Out-Null
-        Assert-RejectedPush -ExpectedMessage "BLOCKED PRIVATE/GENERATED PATH" -Scenario "a private data path"
+        Assert-RejectedPush -ExpectedMessage "BLOCKED PRIVATE/CREDENTIAL PATH" -Scenario "a private data path" -Refspecs @("blocked-path")
 
-        Invoke-Git -Arguments @("rm", "Data/test-record.json") | Out-Null
-        if (Test-Path -LiteralPath "Data") {
-            Remove-Item -LiteralPath "Data" -Force
-        }
-        Invoke-Git -Arguments @("commit", "-m", "Remove synthetic private path") | Out-Null
-        Invoke-Git -Arguments @("push", "origin", "main") | Out-Null
+        Invoke-Git -Arguments @("switch", "-c", "signing-key", "main") | Out-Null
+        New-Item -ItemType Directory -Path "certs" -Force | Out-Null
+        Set-Content -Path "certs\release.pfx" -Value "synthetic signing key placeholder"
+        Invoke-Git -Arguments @("add", "certs/release.pfx") | Out-Null
+        Assert-ScannerRejects -ExpectedMessage "BLOCKED PRIVATE/CREDENTIAL PATH" -Scenario "a signing certificate path" -Arguments @("-StagedOnly")
 
+        Invoke-Git -Arguments @("switch", "-c", "secret-history", "main") | Out-Null
         $syntheticToken = "github_pat_" + ("A" * 24)
-        Set-Content -Path "synthetic-secret-test.txt" -Value $syntheticToken
-        Invoke-Git -Arguments @("add", "synthetic-secret-test.txt") | Out-Null
-        Invoke-Git -Arguments @("commit", "-m", "Synthetic secret scan test") | Out-Null
-        Assert-RejectedPush -ExpectedMessage "GitHub token" -Scenario "a synthetic token-shaped test string"
+        Set-Content -Path "secret-history.txt" -Value $syntheticToken -NoNewline
+        Invoke-Git -Arguments @("add", "secret-history.txt") | Out-Null
+        Set-Content -Path "secret-history.txt" -Value "safe working-tree version" -NoNewline
+        Assert-ScannerRejects -ExpectedMessage "GitHub token" -Scenario "a staged blob differing from the working tree" -Arguments @("-StagedOnly")
 
-        Invoke-Git -Arguments @("rm", "synthetic-secret-test.txt") | Out-Null
-        Invoke-Git -Arguments @("commit", "-m", "Remove synthetic secret test") | Out-Null
-        Invoke-Git -Arguments @("push", "origin", "main") | Out-Null
+        Invoke-Git -Arguments @("commit", "-m", "Synthetic committed secret test") | Out-Null
+        Invoke-Git -Arguments @("add", "secret-history.txt") | Out-Null
+        Invoke-Git -Arguments @("commit", "-m", "Remove synthetic token from tip") | Out-Null
+        Assert-RejectedPush -ExpectedMessage "GitHub token" -Scenario "a secret in a prior commit removed from the final tree" -Refspecs @("secret-history")
 
-        Set-Content -Path "missing-test-file.txt" -Value "synthetic missing-file test"
-        Invoke-Git -Arguments @("add", "missing-test-file.txt") | Out-Null
-        Invoke-Git -Arguments @("commit", "-m", "Synthetic missing-file test") | Out-Null
-        Remove-Item -LiteralPath "missing-test-file.txt" -Force
-        $previousErrorActionPreference = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        try {
-            $scanOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\pre-push-safety-check.ps1" 2>&1
-            $scanExitCode = $LASTEXITCODE
-        } finally {
-            $ErrorActionPreference = $previousErrorActionPreference
-        }
-        $scanText = ($scanOutput | ForEach-Object { "$_" }) -join "`n"
-        if ($scanExitCode -ne 1 -or $scanText -notmatch "file is missing or inaccessible") {
-            throw "Scanner did not fail closed on a missing tracked file. Output: $scanText"
-        }
-        Write-Host "PASS: scanner failed closed on a missing tracked file."
+        Invoke-Git -Arguments @("switch", "-c", "binary-artifact", "main") | Out-Null
+        Set-Content -Path "unexpected.exe" -Value "synthetic binary artifact marker"
+        Invoke-Git -Arguments @("add", "unexpected.exe") | Out-Null
+        Assert-ScannerRejects -ExpectedMessage "UNAPPROVED BINARY ARTIFACT" -Scenario "an unapproved executable artifact" -Arguments @("-StagedOnly")
+
+        Invoke-Git -Arguments @("switch", "-c", "missing-scanner", "main") | Out-Null
+        Set-Content -Path "missing-scanner-test.txt" -Value "safe content"
+        Invoke-Git -Arguments @("add", "missing-scanner-test.txt") | Out-Null
+        Invoke-Git -Arguments @("commit", "-m", "Missing scanner hook test") | Out-Null
+        Remove-Item -LiteralPath "scripts\pre-push-safety-check.ps1" -Force
+        Assert-RejectedPush -ExpectedMessage "scanner is missing" -Scenario "a missing scanner" -Refspecs @("missing-scanner")
 
         $nonRepository = Join-Path $testRoot "not-a-repository"
         New-Item -ItemType Directory -Path $nonRepository -Force | Out-Null
-        $previousErrorActionPreference = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        try {
-            $scanOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\pre-push-safety-check.ps1" -RepositoryRoot $nonRepository 2>&1
-            $scanExitCode = $LASTEXITCODE
-        } finally {
-            $ErrorActionPreference = $previousErrorActionPreference
-        }
-        $scanText = ($scanOutput | ForEach-Object { "$_" }) -join "`n"
-        if ($scanExitCode -ne 1 -or $scanText -notmatch "failed with exit code") {
-            throw "Scanner did not fail closed on a Git command failure. Output: $scanText"
+        $output = Invoke-Scanner -Arguments @("-StagedOnly", "-RepositoryRoot", $nonRepository) -ExpectedExitCode 1
+        if ($output -notmatch "failed with exit code") {
+            throw "Scanner did not fail closed on a Git command failure. Output: $output"
         }
         Write-Host "PASS: scanner failed closed on a nonzero Git command."
     } finally {
