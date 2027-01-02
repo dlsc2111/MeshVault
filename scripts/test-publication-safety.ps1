@@ -133,16 +133,21 @@ try {
         Set-Content -Path "certs\release.pfx" -Value "synthetic signing key placeholder"
         Invoke-Git -Arguments @("add", "certs/release.pfx") | Out-Null
         Assert-ScannerRejects -ExpectedMessage "BLOCKED PRIVATE/CREDENTIAL PATH" -Scenario "a signing certificate path" -Arguments @("-StagedOnly")
+        Invoke-Git -Arguments @("reset", "--", "certs/release.pfx") | Out-Null
+        Remove-Item -LiteralPath "certs\release.pfx" -Force
+        if (Test-Path -LiteralPath "certs") {
+            Remove-Item -LiteralPath "certs" -Force
+        }
 
         Invoke-Git -Arguments @("switch", "-c", "secret-history", "main") | Out-Null
         $syntheticToken = "github_pat_" + ("A" * 24)
-        Set-Content -Path "secret-history.txt" -Value $syntheticToken -NoNewline
-        Invoke-Git -Arguments @("add", "secret-history.txt") | Out-Null
-        Set-Content -Path "secret-history.txt" -Value "safe working-tree version" -NoNewline
+        Set-Content -Path "content-check.txt" -Value $syntheticToken -NoNewline
+        Invoke-Git -Arguments @("add", "content-check.txt") | Out-Null
+        Set-Content -Path "content-check.txt" -Value "safe working-tree version" -NoNewline
         Assert-ScannerRejects -ExpectedMessage "GitHub token" -Scenario "a staged blob differing from the working tree" -Arguments @("-StagedOnly")
 
         Invoke-Git -Arguments @("commit", "-m", "Synthetic committed secret test") | Out-Null
-        Invoke-Git -Arguments @("add", "secret-history.txt") | Out-Null
+        Invoke-Git -Arguments @("add", "content-check.txt") | Out-Null
         Invoke-Git -Arguments @("commit", "-m", "Remove synthetic token from tip") | Out-Null
         Assert-RejectedPush -ExpectedMessage "GitHub token" -Scenario "a secret in a prior commit removed from the final tree" -Refspecs @("secret-history")
 
