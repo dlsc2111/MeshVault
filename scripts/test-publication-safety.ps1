@@ -73,7 +73,9 @@ try {
         Assert-RejectedPush -ExpectedMessage "BLOCKED PRIVATE/GENERATED PATH" -Scenario "a private data path"
 
         Invoke-Git -Arguments @("rm", "Data/test-record.json") | Out-Null
-        Remove-Item -LiteralPath "Data" -Force
+        if (Test-Path -LiteralPath "Data") {
+            Remove-Item -LiteralPath "Data" -Force
+        }
         Invoke-Git -Arguments @("commit", "-m", "Remove synthetic private path") | Out-Null
         Invoke-Git -Arguments @("push", "origin", "main") | Out-Null
 

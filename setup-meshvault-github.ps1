@@ -53,6 +53,15 @@ function Assert-InitialRepositoryState {
     }
 }
 
+function Assert-NoUnstagedOrUntrackedFiles {
+    $unstaged = @(Invoke-Git -Arguments @("diff", "--name-only"))
+    $untracked = @(Invoke-Git -Arguments @("ls-files", "--others", "--exclude-standard"))
+    if ($unstaged.Count -gt 0 -or $untracked.Count -gt 0) {
+        $paths = @($unstaged + $untracked)
+        throw "Unstaged or unapproved untracked files remain; review them before publishing. Nothing was reset or discarded: $($paths -join ', ')"
+    }
+}
+
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "Git is not installed. Run: winget install --id Git.Git -e --source winget"
 }
@@ -146,6 +155,7 @@ if ($unapproved.Count -gt 0) {
 if ($staged.Count -eq 0) {
     throw "No approved source or documentation files are staged."
 }
+Assert-NoUnstagedOrUntrackedFiles
 
 Write-Host "`nApproved staged files:" -ForegroundColor Cyan
 $staged | ForEach-Object { Write-Host "  $_" }
@@ -178,6 +188,7 @@ $stagedNow = @(Invoke-Git -Arguments @("diff", "--cached", "--name-only", "--dif
 if (($stagedNow -join "`n") -cne ($reviewedStaged -join "`n")) {
     throw "The index changed during review. No files were reset or discarded; review the staged changes and rerun."
 }
+Assert-NoUnstagedOrUntrackedFiles
 
 git config core.hooksPath .githooks
 if ($LASTEXITCODE -ne 0) {
